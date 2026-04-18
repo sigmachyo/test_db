@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Доска объявлений</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f0f2f5; color: #333; }
+    header { background: #2c3e50; color: white; padding: 16px 24px; }
+    header h1 { font-size: 22px; }
+    .container { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+
+    .auth-panel, .ad-form, .search-bar { background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    .auth-panel h2, .ad-form h2 { font-size: 16px; margin-bottom: 12px; color: #555; }
+    input, textarea, select { width: 100%; padding: 8px 12px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+    button { padding: 9px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+    .btn-primary { background: #3498db; color: white; }
+    .btn-danger  { background: #e74c3c; color: white; padding: 5px 12px; font-size: 12px; }
+    .btn-success { background: #27ae60; color: white; }
+
+    #status { padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; display: none; }
+    #status.ok  { background: #d4edda; color: #155724; display:block; }
+    #status.err { background: #f8d7da; color: #721c24; display:block; }
+
+    .ads-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+    .ad-card { background: white; border-radius: 8px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    .ad-card h3 { font-size: 16px; margin-bottom: 6px; }
+    .ad-card p  { font-size: 14px; color: #555; margin-bottom: 8px; }
+    .ad-meta    { font-size: 12px; color: #999; display: flex; justify-content: space-between; align-items: center; }
+    .badge { background: #eaf4ff; color: #2980b9; padding: 2px 8px; border-radius: 12px; font-size: 11px; }
+
+    .search-bar { display: flex; gap: 8px; align-items: center; }
+    .search-bar input { margin: 0; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Доска объявлений</h1>
+</header>
+
+<div class="container">
+
+  <div id="status"></div>
+
+  <!-- Авторизация -->
+  <div class="auth-panel">
+    <h2>Авторизация</h2>
+    <div id="login-form" style="display:flex;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px">
+        <input id="username" placeholder="Логин">
+        <input id="password" type="password" placeholder="Пароль">
+        <div style="display:flex;gap:8px">
+          <button class="btn-primary" onclick="login()">Войти</button>
+          <button class="btn-success" onclick="register()">Зарегистрироваться</button>
+        </div>
+      </div>
+    </div>
+    <div id="logged-form" style="display:none;align-items:center;gap:12px">
+      <span id="user-info" style="font-size:14px;color:#27ae60"></span>
+      <button class="btn-danger" onclick="logout()" style="padding:7px 16px;font-size:13px">Выйти</button>
+    </div>
+  </div>
+
+  <!-- Форма добавления -->
+  <div class="ad-form">
+    <h2>Добавить объявление</h2>
+    <input id="ad-title" placeholder="Заголовок">
+    <textarea id="ad-text" rows="3" placeholder="Текст объявления"></textarea>
+    <select id="ad-category">
+      <option value="Общее">Общее</option>
+      <option value="Работа">Работа</option>
+      <option value="Продажа">Продажа</option>
+      <option value="Услуги">Услуги</option>
+    </select>
+    <button class="btn-primary" onclick="createAd()">Опубликовать</button>
+  </div>
+
+  <!-- Поиск -->
+  <div class="search-bar">
+    <input id="search-input" placeholder="Поиск по объявлениям..." style="flex:1">
+    <button class="btn-primary" onclick="search()">Найти</button>
+    <button onclick="loadAds()" style="background:#eee">Сбросить</button>
+  </div>
+
+  <!-- Список объявлений -->
+  <div id="ads-list" class="ads-grid" style="margin-top:20px">
+    <p style="color:#999">Загрузка...</p>
+  </div>
+
+</div>
+
+<script>
+  let token = localStorage.getItem('token') || '';
+  let currentUser = localStorage.getItem('username') || '';
+  function logout() {
+    token = '';
+    currentUser = '';
+    localStorage.removeItem('token');
+    localStorage.removeItem('username');
+    updateUserInfo();
+    showStatus('Вы вышли из аккаунта', true);
+  }
+
+  function showStatus(msg, ok) {
+    const s = document.getElementById('status');
+    s.textContent = msg;
+    s.className = ok ? 'ok' : 'err';
+    setTimeout(() => s.style.display = 'none', 3000);
+  }
+
+  function updateUserInfo() {
+    const loginForm  = document.getElementById('login-form');
+    const loggedForm = document.getElementById('logged-form');
+    if (currentUser) {
+      loginForm.style.display  = 'none';
+      loggedForm.style.display = 'flex';
+      document.getElementById('user-info').textContent = '✅ Вы вошли как: ' + currentUser;
+    } else {
+      loginForm.style.display  = 'flex';
+      loggedForm.style.display = 'none';
+    }
+  }
+
+  async function apiCall(url, method = 'GET', body = null) {
+    const opts = {
+      method,
+      headers: { 'Content-Type': 'application/json' }
+    };
+    if (token) opts.headers['Authorization'] = 'Bearer ' + token;
+    if (body)  opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    return res.json();
+  }
+
+  async function register() {
+    const data = await apiCall('/api/auth/register', 'POST', {
+      username: document.getElementById('username').value,
+      password: document.getElementById('password').value
+    });
+    if (data.error) showStatus('Ошибка: ' + data.error, false);
+    else showStatus('Зарегистрирован! Теперь войдите.', true);
+  }
+
+  async function login() {
+    const data = await apiCall('/api/auth/login', 'POST', {
+      username: document.getElementById('username').value,
+      password: document.getElementById('password').value
+    });
+    if (data.token) {
+      token = data.token;
+      currentUser = document.getElementById('username').value;
+      localStorage.setItem('token', token);
+      localStorage.setItem('username', currentUser);
+      updateUserInfo();
+      showStatus('Вы вошли!', true);
+    } else {
+      showStatus('Ошибка входа: ' + (data.error || 'неверные данные'), false);
+    }
+  }
+
+  async function createAd() {
+    if (!token) return showStatus('Сначала войдите!', false);
+    const data = await apiCall('/api/ads', 'POST', {
+      title:    document.getElementById('ad-title').value,
+      text:     document.getElementById('ad-text').value,
+      category: document.getElementById('ad-category').value
+    });
+    if (data._id) { showStatus('Объявление опубликовано!', true); loadAds(); }
+    else showStatus('Ошибка: ' + (data.error || 'что-то пошло не так'), false);
+  }
+
+  async function deleteAd(id) {
+    if (!confirm('Удалить объявление?')) return;
+    await apiCall('/api/ads/' + id, 'DELETE');
+    showStatus('Удалено', true);
+    loadAds();
+  }
+
+  async function search() {
+    const q = document.getElementById('search-input').value;
+    if (!q) return loadAds();
+    const ads = await apiCall('/api/ads/search/query?q=' + encodeURIComponent(q));
+    renderAds(Array.isArray(ads) ? ads : []);
+  }
+
+  async function loadAds() {
+    const data = await apiCall('/api/ads');
+    renderAds(data.ads || []);
+  }
+
+  function renderAds(ads) {
+    const container = document.getElementById('ads-list');
+    if (!ads.length) { container.innerHTML = '<p style="color:#999">Объявлений нет</p>'; return; }
+    container.innerHTML = ads.map(ad => `
+      <div class="ad-card">
+        <h3>${ad.title}</h3>
+        <p>${ad.text}</p>
+        <div class="ad-meta">
+          <span><span class="badge">${ad.category}</span> ${ad.author}</span>
+          <button class="btn-danger" onclick="deleteAd('${ad._id}')">Удалить</button>
+        </div>
+        <div style="font-size:11px;color:#bbb;margin-top:6px">${new Date(ad.createdAt).toLocaleString('ru')}</div>
+      </div>
+    `).join('');
+  }
+
+  updateUserInfo();
+  loadAds();
+</script>
+</body>
+</html>
